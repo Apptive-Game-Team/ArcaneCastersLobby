@@ -60,6 +60,46 @@ class MatchTicketRepositoryScriptTest {
     }
 
     @Test
+    fun `대기 인원이 바뀐 경우에만 공유 채널에 티켓 내용 없이 한 번 알린다`() = runTest {
+        val first = ticket("ticket-1", 1L, MatchTicketState.QUEUED)
+        val second = ticket("ticket-2", 2L, MatchTicketState.QUEUED)
+        fun changes() = sandbox.published.filter { it.first == "matching:queue" }.map { it.second }
+
+        repository.enqueue(first)
+        repository.enqueue(first)
+        assertThat(changes()).containsExactly("changed")
+        repository.enqueue(second)
+        repository.cancel(second.userId, second.ticketId)
+        assertThat(changes()).hasSize(3)
+
+        val claiming = first.copy(state = MatchTicketState.ALLOCATING, allocationLeaseUntil = matchedAt.plusSeconds(30))
+        repository.claim(claiming)
+        repository.transition(first, MatchTicketState.ALLOCATING)
+        repository.transition(first.copy(state = MatchTicketState.EXPIRED), MatchTicketState.QUEUED)
+        assertThat(changes()).containsExactlyElementsOf(List(6) { "changed" })
+    }
+
+    @Test
+    fun `두 명을 매칭할 때는 인원 변동을 한 번만 알린다`() = runTest {
+        val first = repository.enqueue(ticket("ticket-1", 1L, MatchTicketState.QUEUED))
+        val second = repository.enqueue(ticket("ticket-2", 2L, MatchTicketState.QUEUED))
+        val lease = matchedAt.plusSeconds(30)
+        val left = first.copy(state = MatchTicketState.ALLOCATING, allocationLeaseUntil = lease)
+        val right = second.copy(state = MatchTicketState.ALLOCATING, allocationLeaseUntil = lease)
+        sandbox.published.clear()
+
+        repository.claim(left, right)
+        repository.transitionPair(
+            left.copy(state = MatchTicketState.MATCHED),
+            right.copy(state = MatchTicketState.MATCHED),
+            MatchTicketState.ALLOCATING,
+        )
+
+        assertThat(sandbox.published.filter { it.first == "matching:queue" })
+            .containsExactly("matching:queue" to "changed")
+    }
+
+    @Test
     fun `단일 claim 은 QUEUED 티켓을 한 번만 ALLOCATING 으로 옮기고 lease 를 건다`() = runTest {
         val queued = ticket("ticket-1", 1L, MatchTicketState.QUEUED)
         seed(queued)

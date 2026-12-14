@@ -1,6 +1,6 @@
 # Matching API
 
-매칭 관련 API입니다. `/api/match/length`를 제외한 모든 엔드포인트는 JWT Bearer 토큰 인증이 필요합니다.
+매칭 API는 모두 JWT Bearer 토큰 인증이 필요합니다.
 
 ---
 
@@ -109,9 +109,7 @@ Response body는 비어 있습니다.
 
 ### `GET /api/match/length`
 
-현재 매칭 큐에 대기 중인 유저 수를 반환합니다.
-
-**인증:** 불필요
+현재 매칭 대기 인원을 한 번 조회합니다.
 
 ### Response Body
 
@@ -122,6 +120,25 @@ Response body는 비어 있습니다.
 | Field | Type | Description |
 |---|---|---|
 | `length` | Int | 현재 큐 대기 인원 수 |
+
+### `GET /api/match/length/events`
+
+`text/event-stream`으로 연결하면 현재 대기 인원을 보내고 이후에는 인원이 바뀔 때만 `queue-length` 이벤트를 보냅니다.
+재연결하면 그때의 인원을 다시 보냅니다. 개별 티켓 정보는 `GET /api/match/events`에서 받습니다.
+
+```text
+event:queue-length
+data:{"length":4}
+
+:keep-alive
+
+event:queue-length
+data:{"length":2}
+
+```
+
+연결 유지를 위해 기본 15초마다 `:keep-alive` 주석을 보냅니다. 주석에는 대기 인원 정보가 없습니다.
+Redis 연결이 끊겨 알림을 놓치면 로비 서버가 연결 복구 후 현재 인원을 다시 조회합니다.
 
 ---
 

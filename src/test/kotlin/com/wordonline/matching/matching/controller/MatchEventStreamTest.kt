@@ -5,6 +5,7 @@ import com.wordonline.matching.matching.domain.MatchTicket
 import com.wordonline.matching.matching.domain.MatchTicketState
 import com.wordonline.matching.matching.dto.MatchTicketResponse
 import com.wordonline.matching.matching.service.GameMatchService
+import com.wordonline.matching.matching.service.QueueLengthEventService
 import com.wordonline.matching.matching.service.SessionLostReportService
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
@@ -26,12 +27,14 @@ import java.time.Instant
 class MatchEventStreamTest {
 
     private val gameMatchService: GameMatchService = mock()
+    private val queueLengthEventService: QueueLengthEventService = mock()
     private val sessionLostReportService: SessionLostReportService = mock()
 
     private fun controller(heartbeatInterval: Duration = Duration.ofMillis(10)) = MatchingController(
         gameMatchService,
         sessionLostReportService,
         MatchEventStreamProperties(heartbeatInterval = heartbeatInterval),
+        queueLengthEventService,
     )
 
     @Test
@@ -71,6 +74,20 @@ class MatchEventStreamTest {
         assertThat(update.data() as MatchTicketResponse?).isEqualTo(MatchTicketResponse.from(ticket))
         assertThat(update.event()).isEqualTo("match-ticket-updated")
         assertThat(update.id()).isEqualTo("7")
+    }
+
+    @Test
+    fun `대기 인원 스트림은 버퍼링 없이 queue-length와 keep-alive를 보낸다`() = runTest {
+        whenever(queueLengthEventService.events()).thenReturn(flowOf(2L, 0L))
+        val response = MockServerHttpResponse()
+
+        val events = controller().queueLengthEvents(response).take(4).toList()
+
+        assertThat(response.headers.getFirst("X-Accel-Buffering")).isEqualTo("no")
+        assertThat(response.headers.cacheControl).isEqualTo("no-cache, no-transform")
+        assertThat(events.mapNotNull { it.comment() }).containsExactly("keep-alive", "keep-alive")
+        assertThat(events.mapNotNull { it.event() }).containsExactly("queue-length", "queue-length")
+        assertThat(events.mapNotNull { it.data()?.length }).containsExactly(2, 0)
     }
 
     private companion object {

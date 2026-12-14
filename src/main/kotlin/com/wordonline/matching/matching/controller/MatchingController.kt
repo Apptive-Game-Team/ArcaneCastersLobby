@@ -10,6 +10,7 @@ import com.wordonline.matching.matching.dto.MatchTicketResponse
 import com.wordonline.matching.matching.dto.QueueLengthResponseDto
 import com.wordonline.matching.matching.dto.SimpleMessageDto
 import com.wordonline.matching.matching.service.GameMatchService
+import com.wordonline.matching.matching.service.QueueLengthEventService
 import com.wordonline.matching.server.service.GameServerPingSelector
 import com.wordonline.matching.matching.service.SessionLostReportService
 import com.wordonline.matching.matching.domain.SessionLostReport
@@ -37,6 +38,7 @@ class MatchingController(
     private val gameMatchService: GameMatchService,
     private val sessionLostReportService: SessionLostReportService,
     private val matchEventStreamProperties: MatchEventStreamProperties,
+    private val queueLengthEventService: QueueLengthEventService,
 ) {
     @GetMapping("/api/match/practice/me")
     suspend fun matchPractice(
@@ -131,26 +133,38 @@ class MatchingController(
      */
     @GetMapping("/api/match/events", produces = [MediaType.TEXT_EVENT_STREAM_VALUE])
     fun events(@UserId userId: Long?, response: ServerHttpResponse): Flow<ServerSentEvent<MatchTicketResponse>> {
-        // nginx buffers a proxied response by default; `no-transform` stops a proxy from
-        // gzipping the stream, which would buffer it just as effectively.
-        response.headers.set("X-Accel-Buffering", "no")
-        response.headers.cacheControl = "no-cache, no-transform"
-
         val ticketUpdates = gameMatchService.events(userId!!).map { ticket ->
             ServerSentEvent.builder(MatchTicketResponse.from(ticket))
                 .id(ticket.version.toString())
                 .event("match-ticket-updated")
                 .build()
         }
-        return merge(heartbeats(), ticketUpdates)
+        return eventStream(response, ticketUpdates)
+    }
+
+    @GetMapping("/api/match/length/events", produces = [MediaType.TEXT_EVENT_STREAM_VALUE])
+    fun queueLengthEvents(response: ServerHttpResponse): Flow<ServerSentEvent<QueueLengthResponseDto>> {
+        val updates = queueLengthEventService.events().map { length ->
+            ServerSentEvent.builder(QueueLengthResponseDto(length.toInt())).event("queue-length").build()
+        }
+        return eventStream(response, updates)
+    }
+
+    private fun <T : Any> eventStream(
+        response: ServerHttpResponse,
+        updates: Flow<ServerSentEvent<T>>,
+    ): Flow<ServerSentEvent<T>> {
+        response.headers.set("X-Accel-Buffering", "no")
+        response.headers.cacheControl = "no-cache, no-transform"
+        return merge(heartbeats(), updates)
     }
 
     /**
      * Emits once immediately so the response headers and a first byte reach the client before
      * any ticket update, then keeps the stream warm.
      */
-    private fun heartbeats(): Flow<ServerSentEvent<MatchTicketResponse>> = flow {
-        val heartbeat = ServerSentEvent.builder<MatchTicketResponse>().comment("keep-alive").build()
+    private fun <T : Any> heartbeats(): Flow<ServerSentEvent<T>> = flow {
+        val heartbeat = ServerSentEvent.builder<T>().comment("keep-alive").build()
         while (true) {
             emit(heartbeat)
             delay(matchEventStreamProperties.heartbeatInterval.toMillis())
