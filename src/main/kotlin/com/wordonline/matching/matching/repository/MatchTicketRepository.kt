@@ -4,8 +4,10 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.wordonline.matching.matching.config.MatchTicketProperties
 import com.wordonline.matching.matching.domain.MatchTicket
 import com.wordonline.matching.matching.domain.MatchTicketState
-import kotlinx.coroutines.reactive.asFlow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.reactive.asFlow
 import kotlinx.coroutines.reactor.awaitSingle
 import kotlinx.coroutines.reactor.awaitSingleOrNull
 import org.springframework.data.domain.Range
@@ -239,6 +241,14 @@ class MatchTicketRepository(
         }
     }
 
+    fun queueChanges(): Flow<Unit> = flow {
+        // 구독 준비 중에 바뀐 인원도 반영하도록 Redis의 구독 확인 직후 다시 조회한다.
+        val changes = redis.listenToChannelLater(QUEUE_KEY).awaitSingle()
+        emit(Unit)
+        changes.asFlow().collect { emit(Unit) }
+        error("Redis 대기열 구독이 종료됐습니다.")
+    }
+
     fun events(userId: Long) = redis.listenToChannel(eventKey(userId))
         .map { decode(it.message) }
         .asFlow()
@@ -251,7 +261,16 @@ class MatchTicketRepository(
 
 }
 
-private const val ENQUEUE_SCRIPT = """
+// ZADD와 ZREM의 반환값이 0이면 대기 인원은 그대로다. 티켓 정보는 개인 채널에만 보낸다.
+private const val UPDATE_QUEUE_FUNCTION = """
+local function updateQueue(command, queue, ...)
+  if redis.call(command, queue, ...) > 0 then
+    redis.call('PUBLISH', queue, 'changed')
+  end
+end
+"""
+
+private const val ENQUEUE_SCRIPT = """$UPDATE_QUEUE_FUNCTION
 local active = redis.call('GET', KEYS[2])
 if active then
   local current = redis.call('GET', 'matching:ticket:' .. active)
@@ -262,7 +281,7 @@ if active then
 end
 redis.call('SET', KEYS[3], ARGV[1])
 redis.call('SET', KEYS[2], cjson.decode(ARGV[1]).ticketId)
-redis.call('ZADD', KEYS[1], tonumber(ARGV[3]), ARGV[2])
+updateQueue('ZADD', KEYS[1], tonumber(ARGV[3]), ARGV[2])
 redis.call('PUBLISH', KEYS[4], ARGV[1])
 return ARGV[1]
 """
@@ -292,21 +311,23 @@ local function settle(storedRaw, payload)
 end
 """
 
-private const val CLAIM_SCRIPT = """
+private const val CLAIM_SCRIPT = """$UPDATE_QUEUE_FUNCTION
+
 local first = redis.call('GET', KEYS[2]); local second = redis.call('GET', KEYS[3])
 if not first or not second or cjson.decode(first).state ~= 'QUEUED' or cjson.decode(second).state ~= 'QUEUED' then return 0 end
 redis.call('SET', KEYS[2], ARGV[1]); redis.call('SET', KEYS[3], ARGV[2])
-redis.call('ZREM', KEYS[1], ARGV[3], ARGV[4])
+updateQueue('ZREM', KEYS[1], ARGV[3], ARGV[4])
 redis.call('ZADD', KEYS[6], ARGV[5], cjson.decode(ARGV[1]).ticketId, ARGV[5], cjson.decode(ARGV[2]).ticketId)
 redis.call('PUBLISH', KEYS[4], ARGV[1]); redis.call('PUBLISH', KEYS[5], ARGV[2])
 return 1
 """
 
-private const val CLAIM_SINGLE_SCRIPT = """
+private const val CLAIM_SINGLE_SCRIPT = """$UPDATE_QUEUE_FUNCTION
+
 local current = redis.call('GET', KEYS[2])
 if not current or cjson.decode(current).state ~= 'QUEUED' then return 0 end
 redis.call('SET', KEYS[2], ARGV[1])
-redis.call('ZREM', KEYS[1], ARGV[2])
+updateQueue('ZREM', KEYS[1], ARGV[2])
 redis.call('ZADD', KEYS[4], ARGV[3], cjson.decode(ARGV[1]).ticketId)
 redis.call('PUBLISH', KEYS[3], ARGV[1])
 return 1
@@ -321,14 +342,15 @@ return 1
  * The active pointer is released by compare-and-delete so a user who already re-queued
  * keeps the newer ticket.
  */
-private const val TRANSITION_SCRIPT = """$SETTLE_FUNCTION
+private const val TRANSITION_SCRIPT = """$UPDATE_QUEUE_FUNCTION
+$SETTLE_FUNCTION
 local current = redis.call('GET', KEYS[1])
 if not current or cjson.decode(current).state ~= ARGV[1] then return '' end
 local payload = settle(current, ARGV[2]); if not payload then return '' end
 local settled = cjson.decode(payload).state
 redis.call('SET', KEYS[1], payload); redis.call('ZREM', KEYS[3], ARGV[3])
 redis.call('PUBLISH', KEYS[2], payload)
-if settled == 'QUEUED' then redis.call('ZADD', KEYS[4], ARGV[7], ARGV[6]) else redis.call('ZREM', KEYS[4], ARGV[6]) end
+if settled == 'QUEUED' then updateQueue('ZADD', KEYS[4], ARGV[7], ARGV[6]) else updateQueue('ZREM', KEYS[4], ARGV[6]) end
 if settled == 'MATCHED' then redis.call('ZADD', KEYS[6], ARGV[7], ARGV[3]) else redis.call('ZREM', KEYS[6], ARGV[3]) end
 if settled == 'CANCELED' or settled == 'EXPIRED' or settled == 'FAILED' then
   redis.call('PEXPIRE', KEYS[1], ARGV[4])
@@ -337,14 +359,15 @@ end
 return payload
 """
 
-private const val CANCEL_SCRIPT = """
+private const val CANCEL_SCRIPT = """$UPDATE_QUEUE_FUNCTION
+
 local id = redis.call('GET', KEYS[1]); if not id then return '' end
 if id ~= ARGV[5] then return '' end
 local key = ARGV[1] .. id; local raw = redis.call('GET', key); if not raw then return '' end
 local ticket = cjson.decode(raw)
 if ticket.state == 'QUEUED' then
  ticket.state = 'CANCELED'; ticket.reason = 'USER_REQUESTED'; ticket.version = ticket.version + 1; ticket.updatedAt = ARGV[3]
- local updated = cjson.encode(ticket); redis.call('SET', key, updated); redis.call('ZREM', KEYS[2], ARGV[2]); redis.call('ZREM', KEYS[4], id)
+ local updated = cjson.encode(ticket); redis.call('SET', key, updated); updateQueue('ZREM', KEYS[2], ARGV[2]); redis.call('ZREM', KEYS[4], id)
  redis.call('PUBLISH', KEYS[3], updated); redis.call('PEXPIRE', key, ARGV[4]); redis.call('DEL', KEYS[1]); return updated
 end
 if ticket.state == 'ALLOCATING' and ticket.cancelRequested ~= true then
@@ -363,14 +386,15 @@ return raw
  * The unconditional `SET ... 'PX'` this replaces silently expired `MATCHED` tickets after
  * `terminalTtl`, killing the ticket of any session that ran longer than 30 minutes.
  */
-private const val TRANSITION_PAIR_SCRIPT = """$SETTLE_FUNCTION
+private const val TRANSITION_PAIR_SCRIPT = """$UPDATE_QUEUE_FUNCTION
+$SETTLE_FUNCTION
 local first = redis.call('GET', KEYS[1]); local second = redis.call('GET', KEYS[2])
 if not first or not second or cjson.decode(first).state ~= ARGV[1] or cjson.decode(second).state ~= ARGV[1] then return 0 end
 local firstPayload = settle(first, ARGV[2]); local secondPayload = settle(second, ARGV[3])
 if not firstPayload or not secondPayload then return 0 end
 redis.call('SET', KEYS[1], firstPayload); redis.call('SET', KEYS[2], secondPayload)
 redis.call('ZREM', KEYS[5], ARGV[4], ARGV[5])
-redis.call('ZREM', KEYS[9], ARGV[8], ARGV[9])
+updateQueue('ZREM', KEYS[9], ARGV[8], ARGV[9])
 if ARGV[7] == 'MATCHED' then
   redis.call('ZADD', KEYS[8], ARGV[10], ARGV[4], ARGV[10], ARGV[5])
 else
