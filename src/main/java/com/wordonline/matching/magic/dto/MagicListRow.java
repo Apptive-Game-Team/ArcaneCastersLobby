@@ -12,6 +12,7 @@ public record MagicListRow(
          */
         String elements,
         /** {@code magics.cast_kind}: Shot, Drop, Explosion, Summon, Spawn or Code. */
-        String castKind
+        String castKind,
+        String displayStats
 ) {
 }
