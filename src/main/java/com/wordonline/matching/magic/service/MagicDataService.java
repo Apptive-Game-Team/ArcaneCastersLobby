@@ -74,7 +74,7 @@ public class MagicDataService {
                                         : List.of(magic.getElement());
                                 String castKind = row != null ? row.castKind() : null;
                                 return new MagicDto(magic.getId(), magic.getName(),
-                                        elements, manaCost, indicator, castKind);
+                                        elements, manaCost, indicator, castKind, row != null ? row.displayStats() : null);
                             })
                             .collect(Collectors.toList());
 

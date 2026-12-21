@@ -25,10 +25,12 @@ class MagicDtoSerializationTest {
             10,
             """{"version":1,"layers":[{"shape":"circle","origin":"target","radius":{"parameter":"radius"}}]}""",
             "Explosion",
+            """{"calculations":{"largeFlame":["mul","$(dragon_flame:damage)",2]}}""",
         )
 
         val json = objectMapper.readTree(objectMapper.writeValueAsString(dto))
 
+        assertThat(json.at("/displayStats/calculations/largeFlame/2").asInt()).isEqualTo(2)
         assertThat(json.get("indicator").isObject)
                 .`as`("indicator must decode back as a JSON object, not a string")
                 .isTrue()
@@ -38,10 +40,11 @@ class MagicDtoSerializationTest {
 
     @Test
     fun `null indicator serializes as JSON null, not the literal text null`() {
-        val dto = MagicDto(1L, "fireball", listOf("Fire"), 15, null, "Shot")
+        val dto = MagicDto(1L, "fireball", listOf("Fire"), 15, null, "Shot", null)
 
         val json = objectMapper.readTree(objectMapper.writeValueAsString(dto))
 
+        assertThat(json.get("displayStats").isNull).isTrue()
         assertThat(json.has("indicator")).isTrue()
         assertThat(json.get("indicator").isNull)
                 .`as`("a missing document must round-trip as JSON null, never a quoted \"null\" string")

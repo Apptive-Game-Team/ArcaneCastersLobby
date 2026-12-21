@@ -41,7 +41,7 @@ class DataControllerTest {
         // back as an inline JSON object rather than an escaped string.
         String indicatorJson = "{\"version\":1,\"layers\":[{\"shape\":\"circle\",\"radius\":{\"parameter\":\"radius\"}}]}";
         MagicDto magicDto = new MagicDto(1L, "cloud_dragon", List.of("Lightning", "Water", "Wind"), 15,
-                indicatorJson, "Spawn");
+                indicatorJson, "Spawn", "{\"add\":[{\"label\":\"damage\",\"value\":\"$(self:damage)\"}]}");
         MagicsResponse mockResponse = new MagicsResponse("2024-01-01T00:00:00", List.of(magicDto), true);
 
         when(magicDataService.getMagics(isNull())).thenReturn(Mono.just(mockResponse));
@@ -64,6 +64,7 @@ class DataControllerTest {
                 .jsonPath("$.magics[0].elements[1]").isEqualTo("Water")
                 .jsonPath("$.magics[0].elements[2]").isEqualTo("Wind")
                 .jsonPath("$.magics[0].manaCost").isEqualTo(15)
+                .jsonPath("$.magics[0].displayStats.add[0].value").isEqualTo("$(self:damage)")
                 .jsonPath("$.magics[0].indicator.version").isEqualTo(1)
                 .jsonPath("$.magics[0].indicator.layers[0].shape").isEqualTo("circle")
                 .jsonPath("$.magics[0].indicator.layers[0].radius.parameter").isEqualTo("radius")
@@ -73,7 +74,7 @@ class DataControllerTest {
     @Test
     @DisplayName("마법_조회_indicator_없음_null로_반환")
     void getMagics_WithoutIndicator_ReturnsJsonNull() {
-        MagicDto magicDto = new MagicDto(2L, "ice_wall", List.of("Water"), 20, null, "Summon");
+        MagicDto magicDto = new MagicDto(2L, "ice_wall", List.of("Water"), 20, null, "Summon", null);
         MagicsResponse mockResponse = new MagicsResponse("2024-01-01T00:00:00", List.of(magicDto), true);
 
         when(magicDataService.getMagics(isNull())).thenReturn(Mono.just(mockResponse));
@@ -85,13 +86,14 @@ class DataControllerTest {
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
+                .jsonPath("$.magics[0].displayStats").isEqualTo(null)
                 .jsonPath("$.magics[0].indicator").isEqualTo(null);
     }
 
     @Test
     @DisplayName("마법_조회_prefab_원소_없음_element_하나로_폴백")
     void getMagics_WithoutPrefabElements_FallsBackToSingleElement() {
-        MagicDto magicDto = new MagicDto(8L, "will_o_wisp", List.of("Nature"), 5, null, "Spawn");
+        MagicDto magicDto = new MagicDto(8L, "will_o_wisp", List.of("Nature"), 5, null, "Spawn", null);
         MagicsResponse mockResponse = new MagicsResponse("2024-01-01T00:00:00", List.of(magicDto), true);
 
         when(magicDataService.getMagics(isNull())).thenReturn(Mono.just(mockResponse));
