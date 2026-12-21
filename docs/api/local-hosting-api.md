@@ -18,9 +18,12 @@ Query `staticVersion` (optional): when it equals the current value, `staticData`
                   "tables": { "magics": { "columns": ["id", "name"], "rows": [[1, "fire_shot"]] } } },
   "localSessionsEnabled": true,
   "localServer": { "version": "1.3.0", "minimumVersion": "1.3.0",
-                   "assets": { "windows-x64": "https://.../v1.3.0/local-server-windows-x64.zip", "macos-x64": "...", "macos-arm64": "...", "linux-x64": "..." } } }
+                   "assets": { "windows-x64": "https://.../v1.3.0/local-server-windows-x64.zip", "macos-arm64": "...", "linux-x64": "..." } } }
 ```
 
+- Set `LOCAL_SERVER_VERSION` to the published bundle version without the v prefix.
+  Set `LOCAL_SERVER_WINDOWS_ARM64_ENABLED=true` only after verifying the public
+  `windows-arm64` ZIP for that version. Leave it unset for v0.5.0.
 - Tables and row filters are in `StaticDataTables`. `users` sends only bot rows (`id < 0`) and the
   columns `id, selected_deck_id, mmr, status, total_wins, novice_progress`; `decks` and `deck_cards`
   only what bots own. A listed table missing from the database is left out with a WARN log.

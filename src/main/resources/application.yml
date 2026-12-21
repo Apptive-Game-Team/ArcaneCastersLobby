@@ -104,7 +104,8 @@ playground:
 # Bound to LocalServerProperties. The local server bundle announced by GET /api/offline-pack.
 # An empty version announces no bundle (localServer: null); an empty minimum-version means version.
 local-server:
-  version: ${LOCAL_SERVER_VERSION:0.1.0}
+  version: ${LOCAL_SERVER_VERSION:0.5.0}
+  windows-arm64-enabled: ${LOCAL_SERVER_WINDOWS_ARM64_ENABLED:false}
   minimum-version: ${LOCAL_SERVER_MINIMUM_VERSION:}
 
 # Bound to LocalSessionProperties. Matches the desktop client hosts on its own machine.
