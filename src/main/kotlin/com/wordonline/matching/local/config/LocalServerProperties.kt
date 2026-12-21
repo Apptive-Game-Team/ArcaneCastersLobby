@@ -16,10 +16,15 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 data class LocalServerProperties(
     val version: String = "",
     val minimumVersion: String = "",
+    val windowsArm64Enabled: Boolean = false,
     val assetUrlTemplate: String =
         "https://raw.githubusercontent.com/Apptive-Game-Team/ArcaneCastersPlay/local-server-bundles/v{version}/local-server-{platform}.zip",
 ) {
-    companion object {
-        val PLATFORMS = listOf("windows-x64", "macos-x64", "macos-arm64", "linux-x64")
-    }
+    val platforms: List<String>
+        get() = buildList {
+            add("windows-x64")
+            if (windowsArm64Enabled) add("windows-arm64")
+            add("macos-arm64")
+            add("linux-x64")
+        }
 }
