@@ -10,6 +10,8 @@ import com.wordonline.matching.local.dto.StaticTable
 import com.wordonline.matching.local.service.OfflinePackService
 import com.wordonline.matching.local.service.StaticDataService
 import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.whenever
@@ -80,7 +82,23 @@ class OfflinePackEndpointsTest {
             .jsonPath("$.localServer.assets.windows-x64").isEqualTo(
                 "https://raw.githubusercontent.com/Apptive-Game-Team/ArcaneCastersPlay/local-server-bundles/v1.3.0/local-server-windows-x64.zip",
             )
-            .jsonPath("$.localServer.assets.length()").isEqualTo(4)
+            .jsonPath("$.localServer.assets.macos-arm64").exists()
+            .jsonPath("$.localServer.assets.linux-x64").exists()
+            .jsonPath("$.localServer.assets.macos-x64").doesNotExist()
+            .jsonPath("$.localServer.assets.windows-arm64").doesNotExist()
+            .jsonPath("$.localServer.assets.length()").isEqualTo(3)
+    }
+
+    @Test
+    fun `Windows ARM64 파일을 공개하면 x64와 함께 안내한다`() = runBlocking<Unit> {
+        val service = OfflinePackService(
+            staticDataService,
+            LocalServerProperties(version = "1.3.0", windowsArm64Enabled = true),
+            LocalSessionProperties(),
+        )
+        val assets = requireNotNull(service.getPack(null).localServer).assets
+        assertEquals(setOf("windows-x64", "windows-arm64", "macos-arm64", "linux-x64"), assets.keys)
+        assertTrue(assets.getValue("windows-arm64").endsWith("/v1.3.0/local-server-windows-arm64.zip"))
     }
 
     @Test

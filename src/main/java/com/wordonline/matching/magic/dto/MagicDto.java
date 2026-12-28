@@ -29,6 +29,7 @@ public record MagicDto(
          * (building), Drop, Explosion or Shot. The client filters cards by it and decides whether
          * a cast snaps to a clicked unit.
          */
-        String castKind
+        String castKind,
+        @JsonRawValue String displayStats
 ) {
 }

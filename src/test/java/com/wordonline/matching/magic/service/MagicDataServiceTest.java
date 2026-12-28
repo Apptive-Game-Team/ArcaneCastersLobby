@@ -52,8 +52,8 @@ class MagicDataServiceTest {
                 .thenReturn(Flux.just(
                         new MagicListRow(10L, "fireball", 15.0,
                                 "{\"version\":1,\"layers\":[{\"shape\":\"circle\",\"radius\":{\"parameter\":\"radius\"}}]}",
-                                "Fire,Lightning,Water", "Spawn"),
-                        new MagicListRow(20L, "ice_wall", 20.0, null, null, "Summon")
+                                "Fire,Lightning,Water", "Spawn", "{\"add\":[]}"),
+                        new MagicListRow(20L, "ice_wall", 20.0, null, null, "Summon", null)
                 ));
 
         StepVerifier.create(magicDataService.getMagics(currentVersion))
@@ -77,7 +77,7 @@ class MagicDataServiceTest {
                 .thenReturn(Mono.just(magic));
         when(magicQueryRepository.findAllWithManaCostAndIndicator())
                 .thenReturn(Flux.just(new MagicListRow(10L, "fireball", 15.0,
-                        "{\"version\":1,\"layers\":[]}", "Fire", "Shot")));
+                        "{\"version\":1,\"layers\":[]}", "Fire", "Shot", null)));
 
         StepVerifier.create(magicDataService.getMagics(null))
                 .assertNext(response -> {
@@ -121,7 +121,7 @@ class MagicDataServiceTest {
         when(magicRepository.findLatestUpdated())
                 .thenReturn(Mono.just(hiddenMagic));
         when(magicQueryRepository.findAllWithManaCostAndIndicator())
-                .thenReturn(Flux.just(new MagicListRow(10L, "fireball", 15.0, null, "Fire", "Shot")));
+                .thenReturn(Flux.just(new MagicListRow(10L, "fireball", 15.0, null, "Fire", "Shot", null)));
 
         StepVerifier.create(magicDataService.getMagics(currentVersion))
                 .assertNext(response -> {
@@ -142,6 +142,7 @@ class MagicDataServiceTest {
                         && magic.manaCost().equals(15)
                         && magic.indicator().equals(
                                 "{\"version\":1,\"layers\":[{\"shape\":\"circle\",\"radius\":{\"parameter\":\"radius\"}}]}")
+                        && "{\"add\":[]}".equals(magic.displayStats())
                         && magic.castKind().equals("Spawn"));
         assert response.magics().stream().anyMatch(magic ->
                 magic.id().equals(20L)
@@ -149,6 +150,7 @@ class MagicDataServiceTest {
                         && magic.elements().equals(List.of("Water"))
                         && magic.manaCost().equals(20)
                         && magic.indicator() == null
+                        && magic.displayStats() == null
                         && magic.castKind().equals("Summon"));
     }
 }

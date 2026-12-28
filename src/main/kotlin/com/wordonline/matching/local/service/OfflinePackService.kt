@@ -30,7 +30,7 @@ class OfflinePackService(
         return LocalServerInfo(
             version = version,
             minimumVersion = localServerProperties.minimumVersion.trim().ifEmpty { version },
-            assets = LocalServerProperties.PLATFORMS.associateWith { platform ->
+            assets = localServerProperties.platforms.associateWith { platform ->
                 localServerProperties.assetUrlTemplate
                     .replace("{version}", version)
                     .replace("{platform}", platform)
